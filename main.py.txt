@@ -1,0 +1,152 @@
+import tkinter as tk
+from tkinter import ttk, messagebox
+import random
+import string
+import json
+import os
+
+# Конфигурация
+HISTORY_FILE = "password_history.json"
+MIN_LENGTH = 4
+MAX_LENGTH = 64
+
+class PasswordGenerator:
+    def __init__(self, root):
+        self.root = root
+        self.root.title("Random Password Generator")
+        self.root.geometry("700x550")
+
+        # Загрузка истории паролей
+        self.history = self.load_history()
+        self.record_id = len(self.history)  # счётчик для ID записей
+
+        self.setup_ui()
+
+    def setup_ui(self):
+        # Фрейм настроек
+        settings_frame = tk.LabelFrame(self.root, text="Настройки генерации", padx=10, pady=10)
+        settings_frame.pack(pady=10, padx=20, fill="x")
+
+        # Ползунок длины пароля
+        tk.Label(settings_frame, text="Длина пароля (4–64):").grid(row=0, column=0, sticky="w", pady=5)
+        self.length_scale = tk.Scale(settings_frame, from_=MIN_LENGTH, to=MAX_LENGTH, orient="horizontal")
+        self.length_scale.set(12)
+        self.length_scale.grid(row=0, column=1, columnspan=3, sticky="ew", pady=5, padx=(10, 0))
+
+        # Чекбоксы для выбора символов
+        tk.Label(settings_frame, text="Использовать:").grid(row=1, column=0, sticky="w", pady=5)
+
+        self.use_digits_var = tk.BooleanVar(value=True)
+        self.use_letters_var = tk.BooleanVar(value=True)
+        self.use_special_var = tk.BooleanVar(value=False)
+
+        tk.Checkbutton(settings_frame, text="Цифры (0-9)", variable=self.use_digits_var).grid(
+            row=1, column=1, sticky="w", padx=(10, 20), pady=2
+        )
+        tk.Checkbutton(settings_frame, text="Буквы (a-z, A-Z)", variable=self.use_letters_var).grid(
+            row=1, column=2, sticky="w", padx=(0, 20), pady=2
+        )
+        tk.Checkbutton(settings_frame, text="Спецсимволы (!@#$%...)", variable=self.use_special_var).grid(
+            row=1, column=3, sticky="w", pady=2
+        )
+
+        # Кнопка генерации
+        generate_button = tk.Button(settings_frame, text="Сгенерировать пароль", command=self.generate_password, bg="lightblue")
+        generate_button.grid(row=2, column=0, columnspan=4, pady=15)
+
+        # Поле вывода пароля
+        tk.Label(settings_frame, text="Сгенерированный пароль:").grid(row=3, column=0, sticky="w", pady=5)
+        self.password_entry = tk.Entry(settings_frame, width=50, font=("Courier", 10))
+        self.password_entry.grid(row=3, column=1, columnspan=3, sticky="ew", padx=(10, 0), pady=5)
+
+        # Кнопка копирования в буфер обмена
+        copy_button = tk.Button(settings_frame, text="Копировать в буфер", command=self.copy_to_clipboard)
+        copy_button.grid(row=4, column=0, columnspan=4, pady=5)
+
+        # Таблица истории
+        history_frame = tk.LabelFrame(self.root, text="История паролей", padx=10, pady=10)
+        history_frame.pack(pady=10, padx=20, fill="both", expand=True)
+
+        columns = ("id", "password", "length", "characters")
+        self.history_tree = ttk.Treeview(history_frame, columns=columns, show="headings", height=12)
+
+        self.history_tree.heading("id", text="№")
+        self.history_tree.heading("password", text="Пароль")
+        self.history_tree.heading("length", text="Длина")
+        self.history_tree.heading("characters", text="Символы")
+
+        self.history_tree.column("id", width=50)
+        self.history_tree.column("password", width=250)
+        self.history_tree.column("length", width=80)
+        self.history_tree.column("characters", width=200)
+
+
+        scrollbar = ttk.Scrollbar(history_frame, orient="vertical", command=self.history_tree.yview)
+        self.history_tree.configure(yscrollcommand=scrollbar.set)
+
+
+        self.history_tree.pack(side="left", fill="both", expand=True)
+        scrollbar.pack(side="right", fill="y")
+
+
+        self.update_history_table()
+
+
+    def validate_settings(self):
+        length = self.length_scale.get()
+        if length < MIN_LENGTH or length > MAX_LENGTH:
+            messagebox.showerror("Ошибка", f"Длина пароля должна быть от {MIN_LENGTH} до {MAX_LENGTH} символов!")
+            return False
+
+
+        if not (self.use_digits_var.get() or self.use_letters_var.get() or self.use_special_var.get()):
+            messagebox.showerror("Ошибка", "Выберите хотя бы один тип символов!")
+            return False
+        return True
+
+    def generate_password(self):
+        if not self.validate_settings():
+            return
+
+        length = self.length_scale.get()
+        use_digits = self.use_digits_var.get()
+        use_letters = self.use_letters_var.get()
+        use_special = self.use_special_var.get()
+
+        # Формирование набора символов
+        chars = ""
+        if use_digits:
+            chars += string.digits
+        if use_letters:
+            chars += string.ascii_letters
+        if use_special:
+            chars += "!@#$%^&*()_+-=[]{}|;:,.<>?"
+
+        # Генерация пароля
+        password = ''.join(random.choice(chars) for _ in range(length))
+
+        # Отображение в поле
+        self.password_entry.delete(0, tk.END)
+        self.password_entry.insert(0, password)
+
+        # Добавление в историю
+        char_types = []
+        if use_digits: char_types.append("Цифры")
+        if use_letters: char_types.append("Буквы")
+        if use_special: char_types.append("Спецсимволы")
+
+        new_record = {
+            "id": self.record_id + 1,
+            "password": password,
+            "length": length,
+            "characters": ", ".join(char_types)
+        }
+        self.history.append(new_record)
+        self.record_id += 1
+        self.save_history()
+        self.update_history_table()
+        messagebox.showinfo("Успех", "Пароль сгенерирован и добавлен в историю!")
+
+    def copy_to_clipboard(self):
+        password = self.password_entry.get()
+        if
